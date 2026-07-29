@@ -33,8 +33,8 @@
       "items": {
         "type": "object",
         "properties": {
-          "name": {"type": "string"},
-          "description": {"type": "string"}
+          "name": {"title": "Name", "type": "string", "description": "Output column name."},
+          "description": {"title": "Description", "type": "string", "description": "What to extract into this column."}
         },
         "required": ["name", "description"]
       }
