@@ -1,0 +1,54 @@
+{
+  "title": "Gluecrawl Universal Scraper",
+  "description": "Extract structured data from one public webpage with your Gluecrawl API key.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "url": {
+      "title": "Target URL",
+      "type": "string",
+      "editor": "textfield",
+      "description": "The public page to extract data from.",
+      "prefill": "https://books.toscrape.com/catalogue/category/books/travel_2/index.html"
+    },
+    "gluecrawlApiKey": {
+      "title": "Gluecrawl API key",
+      "type": "string",
+      "editor": "textfield",
+      "isSecret": true,
+      "description": "Create this from your Gluecrawl account. It is encrypted by Apify and never written to the dataset."
+    },
+    "goal": {
+      "title": "What do you want to extract?",
+      "type": "string",
+      "editor": "textarea",
+      "description": "Use this or Fields, not both.",
+      "prefill": "Extract each travel book's title and price."
+    },
+    "fields": {
+      "title": "Fields",
+      "type": "array",
+      "editor": "json",
+      "description": "Alternative to Goal: [{\"name\": \"title\", \"description\": \"Book title\"}].",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "description": {"type": "string"}
+        },
+        "required": ["name", "description"]
+      }
+    },
+    "maxPages": {
+      "title": "Maximum pages",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 2,
+      "prefill": 2,
+      "description": "Maximum pages Gluecrawl may scrape."
+    }
+  },
+  "required": ["url", "gluecrawlApiKey"]
+}

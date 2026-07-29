@@ -1,0 +1,10 @@
+{
+  "actorSpecification": 1,
+  "name": "gluecrawl-apify-actor",
+  "title": "Gluecrawl Universal Scraper",
+  "description": "Turn any public website into structured data with your Gluecrawl API key.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile"
+}
