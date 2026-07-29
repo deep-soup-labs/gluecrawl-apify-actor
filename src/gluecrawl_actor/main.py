@@ -3,7 +3,7 @@ from __future__ import annotations
 from apify import Actor
 from pydantic import ValidationError
 
-from gluecrawl_actor.service import ActorFailure, ActorInput, run_extraction
+from gluecrawl_actor.service import ActorFailure, ActorInput, run_actor
 
 
 async def main() -> None:
@@ -11,12 +11,14 @@ async def main() -> None:
         raw_input = await Actor.get_input() or {}
         try:
             request = ActorInput.model_validate(raw_input)
-            environment = Actor.get_env()
-            await run_extraction(
+            async def progress(message: str) -> None:
+                Actor.log.info("%s", message)
+                await Actor.set_status_message(message)
+
+            await run_actor(
                 request,
                 Actor.push_data,
-                Actor.set_status_message,
-                deadline=environment.get("timeout_at"),
+                progress,
             )
         except (ActorFailure, ValidationError) as exc:
             Actor.log.error("%s", exc)

@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from gluecrawl_actor.service import ActorFailure, ActorInput, GluecrawlClient, run_extraction
+from gluecrawl_actor.service import (
+    ActorFailure,
+    ActorInput,
+    GluecrawlClient,
+    fetch_extraction,
+    run_actor,
+    start_extraction,
+)
 
 
 def valid_input(**overrides: Any) -> dict[str, Any]:
@@ -25,6 +31,15 @@ def test_input_requires_exactly_one_definition() -> None:
         ActorInput.model_validate(valid_input(fields=[{"name": "title", "description": "Title"}]))
     with pytest.raises(ValidationError, match="exactly one"):
         ActorInput.model_validate(valid_input(goal=None))
+
+
+def test_fetch_mode_requires_a_job_id_but_not_extraction_inputs() -> None:
+    with pytest.raises(ValidationError, match="job ID"):
+        ActorInput.model_validate({"mode": "fetch", "gluecrawlApiKey": "glue_test_secret"})
+    request = ActorInput.model_validate(
+        {"mode": "fetch", "gluecrawlApiKey": "glue_test_secret", "jobId": "job-1"}
+    )
+    assert request.job_id == "job-1"
 
 
 def test_input_defaults_max_pages_and_accepts_fields() -> None:
@@ -56,20 +71,45 @@ async def test_fields_are_forwarded_as_gluecrawl_columns() -> None:
 
 
 @pytest.mark.asyncio
-async def test_goal_run_polls_and_writes_all_item_pages() -> None:
+async def test_start_submits_a_job_and_exits_with_a_receipt() -> None:
+    seen: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.method == "POST"
+        assert request.url.path == "/v1/jobs"
+        return httpx.Response(201, json={"id": "job-1"})
+
+    rows: list[dict[str, Any]] = []
+    statuses: list[str] = []
+
+    async def push(row: dict[str, Any]) -> None:
+        rows.append(row)
+
+    async def status(message: str) -> None:
+        statuses.append(message)
+
+    job_id = await start_extraction(
+        ActorInput.model_validate(valid_input()),
+        push,
+        status,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert job_id == "job-1"
+    assert rows == [{"status": "submitted", "jobId": "job-1"}]
+    assert len(seen) == 1
+    assert "Submitted Gluecrawl job job-1" in statuses[-1]
+
+
+@pytest.mark.asyncio
+async def test_fetch_completed_run_writes_all_item_pages() -> None:
     requests: list[httpx.Request] = []
     job_reads = 0
 
     async def handler(request: httpx.Request) -> httpx.Response:
         nonlocal job_reads
         requests.append(request)
-        if request.method == "POST" and request.url.path == "/v1/jobs":
-            assert json.loads(request.content) == {
-                "url": "https://books.toscrape.com/catalogue/category/books/travel_2/index.html",
-                "max_pages": 2,
-                "input": {"type": "goal", "value": "Extract title and price"},
-            }
-            return httpx.Response(201, json={"id": "job-1"})
         if request.url.path == "/v1/jobs/job-1" and request.method == "GET":
             job_reads += 1
             return httpx.Response(200, json={"id": "job-1", "status": "ready"})
@@ -99,11 +139,12 @@ async def test_goal_run_polls_and_writes_all_item_pages() -> None:
     async def status(message: str) -> None:
         statuses.append(message)
 
-    count = await run_extraction(
-        ActorInput.model_validate(valid_input()),
+    count = await fetch_extraction(
+        ActorInput.model_validate(
+            {"mode": "fetch", "gluecrawlApiKey": "glue_test_secret", "jobId": "job-1"}
+        ),
         push,
         status,
-        deadline=datetime.now(UTC) + timedelta(minutes=2),
         transport=httpx.MockTransport(handler),
     )
 
@@ -131,11 +172,12 @@ async def test_zero_item_completion_fails() -> None:
         return None
 
     with pytest.raises(ActorFailure, match="no items"):
-        await run_extraction(
-            ActorInput.model_validate(valid_input()),
+        await fetch_extraction(
+            ActorInput.model_validate(
+                {"mode": "fetch", "gluecrawlApiKey": "glue_test_secret", "jobId": "job-1"}
+            ),
             noop,
             noop,
-            deadline=datetime.now(UTC) + timedelta(minutes=2),
             transport=httpx.MockTransport(handler),
         )
 
@@ -149,14 +191,46 @@ async def test_auth_errors_are_safe_and_do_not_echo_response_body() -> None:
         return None
 
     with pytest.raises(ActorFailure, match="invalid or revoked") as error:
-        await run_extraction(
+        await run_actor(
             ActorInput.model_validate(valid_input()),
             noop,
             noop,
-            deadline=datetime.now(UTC) + timedelta(minutes=2),
             transport=httpx.MockTransport(handler),
         )
     assert "secret upstream detail" not in str(error.value)
+
+
+@pytest.mark.asyncio
+async def test_fetch_pending_writes_a_retry_receipt_without_waiting() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        responses = {
+            ("GET", "/v1/jobs/job-1"): {"status": "running"},
+            ("GET", "/v1/jobs/job-1/runs"): {"data": [{"id": "run-1"}]},
+            ("GET", "/v1/runs/run-1"): {"status": "running"},
+        }
+        return httpx.Response(200, json=responses[(request.method, request.url.path)])
+
+    rows: list[dict[str, Any]] = []
+    statuses: list[str] = []
+
+    async def push(row: dict[str, Any]) -> None:
+        rows.append(row)
+
+    async def status(message: str) -> None:
+        statuses.append(message)
+
+    count = await fetch_extraction(
+        ActorInput.model_validate(
+            {"mode": "fetch", "gluecrawlApiKey": "glue_test_secret", "jobId": "job-1"}
+        ),
+        push,
+        status,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert count == 0
+    assert rows == [{"status": "pending", "jobId": "job-1", "runId": "run-1"}]
+    assert "still running" in statuses[-1]
 
 
 @pytest.mark.asyncio

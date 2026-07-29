@@ -1,6 +1,6 @@
 # Gluecrawl Universal Scraper
 
-Turn a public webpage into structured data without selectors. This Actor sends your URL and extraction request to Gluecrawl, then writes the completed rows to Apify's default dataset.
+Turn a public webpage into structured data without selectors, without paying for an idle Apify container. This Actor submits to Gluecrawl first, then retrieves completed results in a separate short run.
 
 ## Before you start
 
@@ -10,22 +10,30 @@ Gluecrawl—not Apify—runs the extraction and charges the applicable Gluecrawl
 
 ## Inputs
 
-- **Target URL** — one public webpage or listing page.
+- **Mode** — use **start** to submit a new extraction, then **fetch** to retrieve its result. Both runs finish promptly; neither polls or waits for Gluecrawl.
+- **Target URL** — required in start mode: one public webpage or listing page.
 - **Gluecrawl API key** — your personal Gluecrawl key, stored as an Apify secret.
-- **Goal** — describe the data you want, for example: `Extract each travel book's title and price.`
-- **Fields** — alternatively, provide reproducible field definitions such as `[{"name":"title","description":"Book title"}]`.
-- **Maximum pages** — defaults to 2; choose 1–100 within your Gluecrawl plan limit.
+- **Goal** — required in start mode; describe the data you want, for example: `Extract each travel book's title and price.`
+- **Fields** — in start mode, alternatively provide reproducible field definitions such as `[{"name":"title","description":"Book title"}]`.
+- **Maximum pages** — start mode only; defaults to 2; choose 1–100 within your Gluecrawl plan limit.
+- **Gluecrawl job ID** — fetch mode only; copy this from the prior start run's receipt.
 
 Use **Goal** or **Fields**, not both.
 
+## How to run it
+
+1. Run in **start** mode. It writes a small receipt such as `{"status":"submitted","jobId":"..."}` to the default dataset and exits.
+2. After Gluecrawl has finished, run the Actor in **fetch** mode with the same API key and that `jobId`.
+3. Fetch writes every extracted item to its default dataset. If Gluecrawl is still processing, fetch succeeds quickly with a `pending` receipt; retry it later.
+
 ## Output
 
-Each extracted item is written unchanged to the default Apify dataset. A run succeeds only if Gluecrawl completes and returns at least one item. Mapping errors, scraping errors, expired/invalid keys, insufficient credits, timeouts, and zero-item results fail clearly instead of producing a misleading empty dataset.
+Completed fetches write each extracted item unchanged to the default Apify dataset. Start and pending fetches write only their status receipt. Mapping errors, scraping errors, expired/invalid keys, insufficient credits, and zero-item completions fail clearly instead of producing a misleading empty dataset.
 
 ## Example
 
-Use `https://books.toscrape.com/catalogue/category/books/travel_2/index.html` with the goal `Extract each travel book's title and price.` The result dataset contains one row per book.
+Start with `https://books.toscrape.com/catalogue/category/books/travel_2/index.html` and the goal `Extract each travel book's title and price.` Then fetch with the returned job ID. The completed fetch dataset contains one row per book.
 
 ## API use
 
-Run this Actor through the Apify Console, API, CLI, or an Apify task. Once complete, read its default dataset through Apify as you would any other Actor's output.
+Run this Actor through the Apify Console, API, CLI, or an Apify task. Read the default dataset of the completed fetch run as you would any other Actor output.

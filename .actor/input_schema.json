@@ -4,6 +4,15 @@
   "type": "object",
   "schemaVersion": 1,
   "properties": {
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "editor": "select",
+      "enum": ["start", "fetch"],
+      "default": "start",
+      "prefill": "start",
+      "description": "Start submits a new job and exits. Fetch retrieves one existing job without waiting."
+    },
     "url": {
       "title": "Target URL",
       "type": "string",
@@ -48,7 +57,13 @@
       "default": 2,
       "prefill": 2,
       "description": "Maximum pages Gluecrawl may scrape."
+    },
+    "jobId": {
+      "title": "Gluecrawl job ID",
+      "type": "string",
+      "editor": "textfield",
+      "description": "Required only in fetch mode. Copy it from the start run's dataset receipt."
     }
   },
-  "required": ["url", "gluecrawlApiKey"]
+  "required": ["gluecrawlApiKey"]
 }
